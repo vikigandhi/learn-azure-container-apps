@@ -9,5 +9,5 @@ const started = new Date().toISOString();
 http.createServer((req, res) => {
   if (req.url === '/healthz') { res.writeHead(200); return res.end('ok'); }
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end(`Hello from Azure Container Apps!\nVersion:  ${version}\nReplica:  ${os.hostname()}\nStarted:  ${started}\n`);
+  res.end(`Hello again, from a new revision!\nVersion:  ${version}\nReplica:  ${os.hostname()}\nStarted:  ${started}\n`);
 }).listen(port, () => console.log(`Listening on ${port}, version ${version}`));
