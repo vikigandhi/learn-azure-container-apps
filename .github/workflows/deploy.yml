@@ -1,0 +1,67 @@
+name: Build and deploy
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # sign in to Azure with OIDC (Part 10)
+  contents: read
+  packages: write   # push the image to GitHub Container Registry
+
+env:
+  RESOURCE_GROUP: rg-learnazure-dev-eus
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: tag
+        run: echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - name: Build the image
+        run: docker build -t "$IMAGE:${{ steps.tag.outputs.tag }}" .
+      - name: Push it (main only)
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:${{ steps.tag.outputs.tag }}"
+
+  preview:
+    if: github.event_name == 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: What-if
+        run: |
+          az deployment group what-if -g "$RESOURCE_GROUP" -f main.bicep \
+            -p image="$IMAGE:${{ needs.build.outputs.tag }}" appVersion="${{ needs.build.outputs.tag }}"
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy
+        run: |
+          az deployment group create -g "$RESOURCE_GROUP" -f main.bicep \
+            --name "gha-${{ github.run_number }}" \
+            -p image="$IMAGE:${{ needs.build.outputs.tag }}" appVersion="${{ needs.build.outputs.tag }}" \
+            --query properties.outputs
